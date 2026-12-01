@@ -1,7 +1,7 @@
 defmodule BroadwaySqs.MixProject do
   use Mix.Project
 
-  @version "1.0.1"
+  @version "1.0.2"
   @description "A SQS connector for Broadway"
 
   def project do

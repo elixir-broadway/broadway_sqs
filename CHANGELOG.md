@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.0.2 (2026-12-01)
 
   * `BroadwaySQS.SQSClient.receive_messages/2` may return `{:error, reason}`.
     `BroadwaySQS.ReqClient` now returns it when a receive request fails, and the
