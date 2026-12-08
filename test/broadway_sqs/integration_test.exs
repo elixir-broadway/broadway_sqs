@@ -1,6 +1,8 @@
 defmodule BroadwaySQS.BroadwaySQS.IntegrationTest do
   use ExUnit.Case, async: false
 
+  @moduletag :capture_log
+
   alias Plug.Conn
 
   defmodule MyConsumer do

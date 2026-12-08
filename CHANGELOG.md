@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+  * Fix `BroadwaySQS.ReqClient` failing with `BatchEntryIdsNotDistinct` when the
+    same message is received more than once and its copies are acknowledged in
+    the same batch. Batch entry ids are now the entry's position in the batch,
+    and a warning is logged when duplicate messages are acknowledged together.
+
 ## v1.0.2 (2026-12-01)
 
   * `BroadwaySQS.SQSClient.receive_messages/2` may return `{:error, reason}`.

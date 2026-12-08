@@ -174,7 +174,7 @@ defmodule BroadwaySQS.ReqClientTest do
     assert_received {:delete_payload,
                      %{
                        "QueueUrl" => ^queue_url,
-                       "Entries" => [%{"Id" => "1", "ReceiptHandle" => "receipt-1"}]
+                       "Entries" => [%{"Id" => "0", "ReceiptHandle" => "receipt-1"}]
                      }}
   end
 
@@ -204,12 +204,83 @@ defmodule BroadwaySQS.ReqClientTest do
                        "QueueUrl" => ^queue_url,
                        "Entries" => [
                          %{
-                           "Id" => "1",
+                           "Id" => "0",
                            "ReceiptHandle" => "receipt-1",
                            "VisibilityTimeout" => 12
                          }
                        ]
                      }}
+  end
+
+  test "acknowledges duplicate messages in the same delete batch" do
+    queue_url = queue_url()
+    test_pid = self()
+
+    Req.Test.expect(__MODULE__, &reject_duplicate_entry_ids(&1, test_pid))
+
+    {:ok, opts} = ReqClient.init(opts(queue_url, on_success: :ack))
+    put_ack_options(opts)
+
+    first = message(opts.ack_ref, "1", "receipt-1")
+    second = message(opts.ack_ref, "1", "receipt-2")
+
+    log = capture_log(fn -> ReqClient.ack(opts.ack_ref, [first, second], []) end)
+
+    assert log =~
+             "Received 2 duplicate message(s) from AWS queue #{queue_url} in the same acknowledgement batch"
+
+    assert_received {:payload,
+                     %{
+                       "Entries" => [
+                         %{"Id" => "0", "ReceiptHandle" => "receipt-1"},
+                         %{"Id" => "1", "ReceiptHandle" => "receipt-2"}
+                       ]
+                     }}
+  end
+
+  test "nacks duplicate messages in the same visibility batch" do
+    queue_url = queue_url()
+    test_pid = self()
+
+    Req.Test.expect(__MODULE__, &reject_duplicate_entry_ids(&1, test_pid))
+
+    {:ok, opts} = ReqClient.init(opts(queue_url, on_failure: {:nack, 12}))
+    put_ack_options(opts)
+
+    first = message(opts.ack_ref, "1", "receipt-1")
+    second = message(opts.ack_ref, "1", "receipt-2")
+
+    log = capture_log(fn -> ReqClient.ack(opts.ack_ref, [], [first, second]) end)
+
+    assert log =~ "Received 2 duplicate message(s)"
+
+    assert_received {:payload,
+                     %{
+                       "Entries" => [
+                         %{
+                           "Id" => "0",
+                           "ReceiptHandle" => "receipt-1",
+                           "VisibilityTimeout" => 12
+                         },
+                         %{"Id" => "1", "ReceiptHandle" => "receipt-2", "VisibilityTimeout" => 12}
+                       ]
+                     }}
+  end
+
+  test "does not warn when messages in the batch are distinct" do
+    queue_url = queue_url()
+    test_pid = self()
+
+    Req.Test.expect(__MODULE__, &reject_duplicate_entry_ids(&1, test_pid))
+
+    {:ok, opts} = ReqClient.init(opts(queue_url, on_success: :ack))
+    put_ack_options(opts)
+
+    first = message(opts.ack_ref, "1", "receipt-1")
+    second = message(opts.ack_ref, "2", "receipt-2")
+
+    refute capture_log(fn -> ReqClient.ack(opts.ack_ref, [first, second], []) end) =~
+             "duplicate"
   end
 
   test "per-message acknowledgement options override producer defaults" do
@@ -235,12 +306,16 @@ defmodule BroadwaySQS.ReqClientTest do
 
     assert_received {
       ["AmazonSQS.DeleteMessageBatch"],
-      %{"Entries" => [%{"Id" => "success"}]}
+      %{"Entries" => [%{"Id" => "0", "ReceiptHandle" => "success-receipt"}]}
     }
 
     assert_received {
       ["AmazonSQS.ChangeMessageVisibilityBatch"],
-      %{"Entries" => [%{"Id" => "failure", "VisibilityTimeout" => 7}]}
+      %{
+        "Entries" => [
+          %{"Id" => "0", "ReceiptHandle" => "failure-receipt", "VisibilityTimeout" => 7}
+        ]
+      }
     }
   end
 
@@ -413,6 +488,20 @@ defmodule BroadwaySQS.ReqClientTest do
       ],
       overrides
     )
+  end
+
+  defp reject_duplicate_entry_ids(conn, test_pid) do
+    payload = Jason.decode!(Req.Test.raw_body(conn))
+    send(test_pid, {:payload, payload})
+    ids = Enum.map(payload["Entries"], & &1["Id"])
+
+    if ids == Enum.uniq(ids) do
+      Req.Test.json(conn, %{"Successful" => []})
+    else
+      conn
+      |> Plug.Conn.put_status(400)
+      |> Req.Test.json(%{"__type" => "com.amazonaws.sqs#BatchEntryIdsNotDistinct"})
+    end
   end
 
   defp message(ack_ref, id, receipt_handle) do
