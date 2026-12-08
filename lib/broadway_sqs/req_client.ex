@@ -48,6 +48,8 @@ defmodule BroadwaySQS.ReqClient do
   def ack(ack_ref, successful, failed) do
     ack_options = :persistent_term.get(ack_ref)
 
+    warn_duplicates(successful ++ failed, ack_options)
+
     messages_to_delete =
       Enum.filter(successful, &ack?(&1, ack_options, :on_success)) ++
         Enum.filter(failed, &ack?(&1, ack_options, :on_failure))
@@ -84,8 +86,26 @@ defmodule BroadwaySQS.ReqClient do
     end
   end
 
+  defp warn_duplicates(messages, ack_options) do
+    frequencies =
+      Enum.frequencies_by(messages, fn message ->
+        {_, _, %{receipt: receipt}} = message.acknowledger
+        receipt.id
+      end)
+
+    duplicates = Enum.sum(for {_id, count} <- frequencies, count > 1, do: count)
+
+    if duplicates > 0 do
+      Logger.warning(
+        "Received #{duplicates} duplicate message(s) from AWS queue #{ack_options.queue_url} " <>
+          "in the same acknowledgement batch. This may happen on standard queues or when " <>
+          "the visibility timeout is too short"
+      )
+    end
+  end
+
   defp delete_messages(messages, opts) do
-    entries = Enum.map(messages, &delete_entry/1)
+    entries = Enum.with_index(messages, &delete_entry/2)
 
     request!(
       SQS.delete_message_batch(opts.queue_url, entries, request_options(opts)),
@@ -95,9 +115,9 @@ defmodule BroadwaySQS.ReqClient do
 
   defp change_message_visibilities(messages_with_timeouts, opts) do
     entries =
-      Enum.map(messages_with_timeouts, fn {message, timeout} ->
+      Enum.with_index(messages_with_timeouts, fn {message, timeout}, index ->
         message
-        |> receipt()
+        |> receipt(index)
         |> Map.put("VisibilityTimeout", timeout)
       end)
 
@@ -113,14 +133,14 @@ defmodule BroadwaySQS.ReqClient do
     raise "SQS request #{function} failed: #{inspect(reason)}"
   end
 
-  defp delete_entry(message) do
-    receipt = receipt(message)
+  defp delete_entry(message, index) do
+    receipt = receipt(message, index)
     %{"Id" => receipt["Id"], "ReceiptHandle" => receipt["ReceiptHandle"]}
   end
 
-  defp receipt(message) do
+  defp receipt(message, index) do
     {_, _, %{receipt: receipt}} = message.acknowledger
-    %{"Id" => receipt.id, "ReceiptHandle" => receipt.receipt_handle}
+    %{"Id" => Integer.to_string(index), "ReceiptHandle" => receipt.receipt_handle}
   end
 
   defp wrap_received_messages(messages, ack_ref) do
