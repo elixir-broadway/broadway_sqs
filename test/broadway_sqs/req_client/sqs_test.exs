@@ -67,6 +67,31 @@ defmodule BroadwaySQS.ReqClient.SQSTest do
              )
   end
 
+  test "receive_message supports requesting all message attributes" do
+    queue_url = queue_url()
+
+    Req.Test.expect(__MODULE__, fn conn ->
+      body = Req.Test.raw_body(conn)
+
+      assert Jason.decode!(body) == %{
+               "QueueUrl" => queue_url,
+               "MaxNumberOfMessages" => 1,
+               "MessageAttributeNames" => ["All"]
+             }
+
+      Req.Test.json(conn, %{"Messages" => []})
+    end)
+
+    options = %{max_number_of_messages: 1, message_attribute_names: :all}
+
+    assert {:ok, %{"Messages" => []}} =
+             SQS.receive_message(
+               queue_url,
+               options,
+               Keyword.merge(@request_options, endpoint: queue_url, plug: {Req.Test, __MODULE__})
+             )
+  end
+
   test "receive_message signs the session token" do
     queue_url = queue_url()
 

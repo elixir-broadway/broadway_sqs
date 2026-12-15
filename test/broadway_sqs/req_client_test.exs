@@ -340,6 +340,30 @@ defmodule BroadwaySQS.ReqClientTest do
     assert ReqClient.receive_messages(1, opts) == []
   end
 
+  test "requests all attributes and message attributes with :all" do
+    queue_url = queue_url()
+
+    Req.Test.expect(__MODULE__, fn conn ->
+      body = Req.Test.raw_body(conn)
+
+      assert Jason.decode!(body) == %{
+               "QueueUrl" => queue_url,
+               "MaxNumberOfMessages" => 1,
+               "WaitTimeSeconds" => 10,
+               "VisibilityTimeout" => 30,
+               "AttributeNames" => ["All"],
+               "MessageAttributeNames" => ["All"]
+             }
+
+      Req.Test.json(conn, %{"Messages" => []})
+    end)
+
+    {:ok, opts} =
+      ReqClient.init(opts(queue_url, attribute_names: :all, message_attribute_names: :all))
+
+    assert ReqClient.receive_messages(1, opts) == []
+  end
+
   test "splits delete acknowledgements into batches of ten" do
     queue_url = queue_url()
     test_pid = self()

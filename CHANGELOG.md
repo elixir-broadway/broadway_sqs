@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+  * Fix `BroadwaySQS.ReqClient` sending `message_attribute_names: :all` as the
+    string `"all"`, which SQS rejected with a `SerializationException`. It is
+    now sent as `["All"]`.
+
 ## v1.0.2 (2026-12-01)
 
   * `BroadwaySQS.SQSClient.receive_messages/2` may return `{:error, reason}`.

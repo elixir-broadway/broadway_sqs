@@ -12,7 +12,10 @@ defmodule BroadwaySQS.ReqClient.SQS do
       |> put_if_present("WaitTimeSeconds", options[:wait_time_seconds])
       |> put_if_present("VisibilityTimeout", options[:visibility_timeout])
       |> put_if_present("AttributeNames", attribute_names(options[:attribute_names]))
-      |> put_if_present("MessageAttributeNames", options[:message_attribute_names])
+      |> put_if_present(
+        "MessageAttributeNames",
+        message_attribute_names(options[:message_attribute_names])
+      )
 
     Request.call("AmazonSQS.ReceiveMessage", payload, request_options)
   end
@@ -63,6 +66,9 @@ defmodule BroadwaySQS.ReqClient.SQS do
   defp attribute_name(:message_group_id), do: "MessageGroupId"
   defp attribute_name(:aws_trace_header), do: "AWSTraceHeader"
   defp attribute_name(name) when is_binary(name), do: name
+
+  defp message_attribute_names(:all), do: ["All"]
+  defp message_attribute_names(names), do: names
 
   defp message_metadata(message) do
     %{
